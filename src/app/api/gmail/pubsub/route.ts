@@ -155,7 +155,12 @@ async function syncPass(supabase: any, inbox: any, notifiedHistoryId: string) {
   for (const changedThreadId of threadIdsToSync) {
     try {
       await syncThread(supabase, inbox.id, inbox, changedThreadId);
-    } catch (err) {
+    } catch (err: any) {
+      // Thread deleted in Gmail: nothing to sync, so don't hold the history pointer for it
+      if (err?.code === 404 || err?.status === 404 || /not found/i.test(err?.message || '')) {
+        console.warn('pubsub: thread gone in Gmail, skipping', changedThreadId);
+        continue;
+      }
       anyFailed = true;
       console.error('pubsub: thread sync failed', changedThreadId, err);
     }
@@ -186,7 +191,8 @@ async function syncThread(
     .select('id')
     .eq('gmail_thread_id', gmailThreadId)
     .eq('inbox_id', inboxId)
-    .single();
+    .limit(1)
+    .maybeSingle();
 
   const gmailThread = await getThread(inbox.google_refresh_token, gmailThreadId);
   if (!gmailThread.messages?.length) return;
